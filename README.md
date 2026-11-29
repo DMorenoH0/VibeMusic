@@ -471,6 +471,23 @@ errores en la sesión multimedia. El APK descargado tiene SHA-256
 certificado de firma estable
 `c66fddabfae51026cbf504c60d85354ecec18059bd6ac613729fb0327db57e45`.
 
+La actualización **3.0.0 → 3.1.0** se instaló sin desinstalar con el APK
+publicado en GitHub: `firstInstallTime` se mantuvo, las dos listas creadas en
+3.0.0 (una con su canción y otra vacía), las 2 canciones favoritas, las 13
+canciones del dispositivo y los ajustes siguieron visibles, y la base de datos
+migró de la versión 3 a la 4 sin borrar nada. El aviso de actualización
+desapareció al quedar instalada la última versión. En el APK de release se
+comprobaron el enlace inválido de Spotify («es de tipo track»), el enlace de
+YouTube sin clave, el rechazo real de una clave de YouTube Data API inválida
+contra la API de Google y el rechazo real de credenciales falsas de Spotify
+(«Invalid client»), sin errores ni cierres. El APK descargado tiene SHA-256
+`ee40a56f9b88ec32f0954d217a6e19e8103a04931e1496156c48449e4ee890d8` y el mismo
+certificado de firma estable
+`c66fddabfae51026cbf504c60d85354ecec18059bd6ac613729fb0327db57e45`.
+La importación de una playlist real de extremo a extremo sigue sin poder
+probarse en este entorno porque no hay credenciales propias de Spotify ni una
+clave válida de YouTube Data API v3.
+
 ## Arquitectura
 
 - `data/`: Room (v4 con migraciones aditivas 1→2→3→4), MediaStore, descargas,
