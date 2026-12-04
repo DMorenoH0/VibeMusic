@@ -303,16 +303,16 @@ reanudables, los perfiles de audio, el ecualizador con 12 presets y las listas d
 
 ## Descarga
 
-- APK firmado de la versión **3.0.0**:
-  <https://github.com/DMorenoH0/VibeMusic/releases/download/v3.0.0/VibeMusic.apk>
+- APK firmado de la versión **3.2.0**:
+  <https://github.com/DMorenoH0/VibeMusic/releases/download/v3.2.0/VibeMusic.apk>
 - SHA-256 del APK:
-  `bf54cf1b6b4a48287e80bf42205fdede0c43b0ff4ba45be22907bc8ce37e4856`
+  `8031175f14581960e21bee3e321f3709d6b9c19ae3907782586891b7753225af`
 - Certificado de firma SHA-256 (el mismo desde 1.1.0):
   `c66fddabfae51026cbf504c60d85354ecec18059bd6ac613729fb0327db57e45`
 - Código fuente limpio sin `build/`, `.git/` ni secretos:
-  <https://github.com/DMorenoH0/VibeMusic/releases/download/v3.0.0/VibeMusic-3.0.0-source.zip>
+  <https://github.com/DMorenoH0/VibeMusic/releases/download/v3.2.0/VibeMusic-3.2.0-source.zip>
 - Notas y limitaciones:
-  <https://github.com/DMorenoH0/VibeMusic/releases/tag/v3.0.0>
+  <https://github.com/DMorenoH0/VibeMusic/releases/tag/v3.2.0>
 
 ## Requisitos
 

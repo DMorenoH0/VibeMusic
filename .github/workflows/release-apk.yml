@@ -134,15 +134,15 @@ jobs:
             limpio en VibeMusic-${{ steps.build.outputs.version }}-source.zip
             (sin build, .git ni secretos).
 
-            Novedades de VibeMusic 3.1:
-            - Importador de playlists de Spotify y YouTube Music en Explorar → Descargas → «Importar playlist», con detección de plataforma, progreso y cancelación.
-            - Spotify mediante su API oficial (client credentials con credenciales propias del usuario, cifradas con Android Keystore) y YouTube Music mediante YouTube Data API v3, con paginación completa y sin extraer audio de ninguna de las dos plataformas.
-            - Coincidencias reales en Audius con puntuación por título, artista, versión (remix, slowed, instrumental, directo, cover, etc.), duración, álbum e ISRC; las versiones incompatibles se rechazan y las dudosas requieren confirmación.
-            - Estados Disponible, Descargable, Local, Coincidencia dudosa, No encontrada y No disponible; selección individual o múltiple y añadido parcial a la biblioteca conservando el orden y los metadatos originales.
-            - Migración aditiva de Room 3 → 4 que conserva favoritos, listas, historial y descargas.
-            - 143 pruebas unitarias y 2 pruebas instrumentadas de migración ejecutadas en emulador API 37.
+            Novedades de VibeMusic 3.2:
+            - Letras desde LRCLIB: sincronizadas, con resaltado de la línea que suena y salto al tocarla; texto plano cuando la duración no coincide (remezclas, covers) y caché local.
+            - Reanudación de la última sesión: cola, canción, posición, velocidad, aleatorio y repetir vuelven al abrir la app, en pausa.
+            - Velocidad de reproducción de 0,5× a 2× sin cambiar el tono.
+            - Historial de escucha en Biblioteca, con reproducciones agrupadas, artistas, minutos y borrado completo.
+            - Temporizador de sueño de hasta 90 minutos, con fundido final o parada al terminar la canción.
+            - 158 pruebas unitarias y 2 instrumentadas de migración; Debug y Release compilan.
 
-            Se mantienen las funciones de 3.0 y 2.x: cinco pestañas, «Para ti» local, buscador unificado con Audius y Deezer, artistas, álbumes y listas de Audius, descargas reanudables, biblioteca offline, perfiles de audio, ecualizador con 12 presets y listas.
+            Se mantienen las funciones de 3.1, 3.0 y 2.x: importador de playlists de Spotify y YouTube Music con APIs oficiales, buscador unificado con Audius y Deezer, artistas, álbumes y listas de Audius, descargas reanudables, biblioteca offline, perfiles de audio, ecualizador con 12 presets y listas.
 
             Limitaciones honestas:
             - Importar una playlist real necesita credenciales propias de Spotify o una clave válida de YouTube Data API v3; sin ellas la app lo explica y no inventa resultados.
