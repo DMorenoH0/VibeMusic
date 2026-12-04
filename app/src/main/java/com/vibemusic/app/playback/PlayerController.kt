@@ -3,6 +3,7 @@ package com.vibemusic.app.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -13,6 +14,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.vibemusic.app.data.model.Track
+import com.vibemusic.app.data.model.TrackSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,6 +43,7 @@ data class PlayerUiState(
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val volume: Float = 1f,
+    val speed: Float = 1f,
     val hasNext: Boolean = false,
     val hasPrevious: Boolean = false,
     val error: String? = null
@@ -65,13 +68,23 @@ data class QueueItem(
  */
 object PlayerController {
 
-    
+    private const val EXTRA_SOURCE = "vibe.source"
+    private const val EXTRA_GENRE = "vibe.genre"
+    private const val EXTRA_DOWNLOAD_URL = "vibe.downloadUrl"
+    private const val EXTRA_DOWNLOAD_BLOCKED = "vibe.downloadBlockedReason"
+    private const val EXTRA_ISRC = "vibe.isrc"
+    private const val SESSION_SAVE_INTERVAL_MS = 4_000L
 
     private lateinit var appContext: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var ticker: Job? = null
+
+    private var sessionStore: PlaybackSessionStore? = null
+    private var lastSessionSave = 0L
+    private var lastPersistedMediaId: String? = null
+    private var restoring = false
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -92,6 +105,7 @@ object PlayerController {
     fun connect(context: Context) {
         appContext = context.applicationContext
         if (controller != null || controllerFuture != null) return
+        sessionStore = PlaybackSessionStore(appContext)
 
         val token = SessionToken(
             appContext,
@@ -106,6 +120,7 @@ object PlayerController {
                 mediaController.addListener(listener)
                 _state.update { it.copy(connected = true, error = null) }
                 syncState(mediaController)
+                restoreSession(mediaController)
                 startTicker()
             } catch (e: Exception) {
                 controllerFuture = null
@@ -147,6 +162,7 @@ object PlayerController {
                         )
                     }
                 }
+                if (player != null) persistSession()
                 delay(500)
             }
         }
@@ -173,11 +189,16 @@ object PlayerController {
                 shuffle = player.shuffleModeEnabled,
                 repeatMode = player.repeatMode,
                 volume = player.volume,
+                speed = player.playbackParameters.speed,
                 hasNext = player.hasNextMediaItem(),
                 hasPrevious = player.hasPreviousMediaItem()
             )
         }
         refreshQueue(player)
+        val mediaId = player.currentMediaItem?.mediaId
+        val force = mediaId != lastPersistedMediaId || !player.isPlaying
+        lastPersistedMediaId = mediaId
+        persistSession(force = force)
     }
 
     private fun refreshQueue(player: Player) {
@@ -198,12 +219,21 @@ object PlayerController {
     }
 
     private fun toMediaItem(track: Track): MediaItem {
+        val extras = Bundle().apply {
+            putString(EXTRA_SOURCE, track.source.name)
+            track.genre?.let { putString(EXTRA_GENRE, it) }
+            track.downloadUrl?.let { putString(EXTRA_DOWNLOAD_URL, it) }
+            track.downloadBlockedReason?.let { putString(EXTRA_DOWNLOAD_BLOCKED, it) }
+            track.isrc?.let { putString(EXTRA_ISRC, it) }
+        }
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artist)
             .setAlbumTitle(track.album)
+            .setDurationMs(track.durationMs.takeIf { it > 0 })
             .setIsPlayable(true)
             .setIsBrowsable(false)
+            .setExtras(extras)
             .apply { track.artworkUri?.let { setArtworkUri(Uri.parse(it)) } }
             .build()
         return MediaItem.Builder()
@@ -211,6 +241,93 @@ object PlayerController {
             .setUri(track.uri)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    /**
+     * Brings back the last queue after a cold start. Playback stays paused
+     * until the user asks for it, exactly like a music app should.
+     */
+    private fun restoreSession(player: MediaController) {
+        if (player.mediaItemCount > 0) return
+        val snapshot = sessionStore?.load() ?: return
+        val playable = snapshot.tracks.filter {
+            it.uri.isNotBlank() &&
+                it.source != TrackSource.ONLINE &&
+                it.source != TrackSource.YOUTUBE
+        }
+        if (playable.isEmpty()) {
+            sessionStore?.clear()
+            return
+        }
+        val currentId = snapshot.tracks.getOrNull(snapshot.index)?.id
+        val index = playable.indexOfFirst { it.id == currentId }.takeIf { it >= 0 } ?: 0
+        restoring = true
+        try {
+            player.setMediaItems(playable.map(::toMediaItem), index, snapshot.positionMs)
+            player.setPlaybackSpeed(snapshot.speed)
+            player.shuffleModeEnabled = snapshot.shuffle
+            player.repeatMode = snapshot.repeatMode
+            player.prepare()
+            player.pause()
+        } finally {
+            restoring = false
+        }
+        _state.update { it.copy(speed = snapshot.speed) }
+        lastPersistedMediaId = playable.getOrNull(index)?.id
+    }
+
+    private fun persistSession(force: Boolean = false) {
+        if (restoring) return
+        val player = controller ?: return
+        val store = sessionStore ?: return
+        if (player.mediaItemCount == 0) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastSessionSave < SESSION_SAVE_INTERVAL_MS) return
+        val tracks = (0 until player.mediaItemCount).mapNotNull { index ->
+            val item = player.getMediaItemAt(index)
+            val uri = item.localConfiguration?.uri?.toString().orEmpty()
+            if (uri.isBlank()) return@mapNotNull null
+            val metadata = item.mediaMetadata
+            val extras = metadata.extras
+            Track(
+                id = item.mediaId,
+                uri = uri,
+                title = metadata.title?.toString().orEmpty().ifBlank { "Pista sin título" },
+                artist = metadata.artist?.toString().orEmpty(),
+                album = metadata.albumTitle?.toString().orEmpty(),
+                durationMs = metadata.durationMs?.takeIf { it > 0 } ?: 0L,
+                artworkUri = metadata.artworkUri?.toString(),
+                source = sourceOf(item),
+                genre = extras?.getString(EXTRA_GENRE),
+                downloadUrl = extras?.getString(EXTRA_DOWNLOAD_URL),
+                downloadBlockedReason = extras?.getString(EXTRA_DOWNLOAD_BLOCKED),
+                isrc = extras?.getString(EXTRA_ISRC)
+            )
+        }
+        if (tracks.isEmpty()) return
+        val currentId = player.currentMediaItem?.mediaId
+        val index = tracks.indexOfFirst { it.id == currentId }.takeIf { it >= 0 } ?: 0
+        store.save(
+            PlaybackSnapshot(
+                tracks = tracks,
+                index = index,
+                positionMs = player.currentPosition.coerceAtLeast(0),
+                speed = player.playbackParameters.speed.coerceIn(0.5f, 2f),
+                shuffle = player.shuffleModeEnabled,
+                repeatMode = player.repeatMode
+            )
+        )
+        lastSessionSave = now
+    }
+
+    private fun sourceOf(item: MediaItem): TrackSource {
+        val name = item.mediaMetadata.extras?.getString(EXTRA_SOURCE)
+        TrackSource.entries.firstOrNull { it.name == name }?.let { return it }
+        return when {
+            item.mediaId.startsWith("audius:") -> TrackSource.AUDIUS
+            item.localConfiguration?.uri?.scheme == "file" -> TrackSource.DOWNLOAD
+            else -> TrackSource.LOCAL
+        }
     }
 
     fun playQueue(tracks: List<Track>, startIndex: Int) {
@@ -279,6 +396,18 @@ object PlayerController {
         _state.update { it.copy(volume = volume.coerceIn(0f, 1f)) }
     }
 
+    /**
+     * Changes the tempo without changing pitch, so podcasts and slow songs
+     * stay intelligible. The range is intentionally conservative.
+     */
+    fun setSpeed(speed: Float) {
+        val player = controller ?: return
+        val safe = speed.coerceIn(0.5f, 2f)
+        player.setPlaybackSpeed(safe)
+        _state.update { it.copy(speed = safe) }
+        persistSession(force = true)
+    }
+
     fun toggleShuffle() {
         val player = controller ?: return
         player.shuffleModeEnabled = !player.shuffleModeEnabled
@@ -343,11 +472,18 @@ object PlayerController {
         val player = controller ?: return
         player.stop()
         player.clearMediaItems()
+        sessionStore?.clear()
+        lastPersistedMediaId = null
         syncState(player)
     }
 
     fun clearError() {
         _state.update { it.copy(error = null) }
+    }
+
+    /** Drops the saved queue without touching the running player. */
+    fun clearSavedSession() {
+        sessionStore?.clear()
     }
 
     fun release() {

@@ -35,6 +35,8 @@ import com.vibemusic.app.data.download.DownloadRequest
 import com.vibemusic.app.data.download.DownloadService
 import com.vibemusic.app.data.download.SongDownloadAvailability
 import com.vibemusic.app.data.download.SongDownloadResolver
+import com.vibemusic.app.data.lyrics.LyricsRepository
+import com.vibemusic.app.data.lyrics.LyricsState
 import com.vibemusic.app.data.model.Track
 import com.vibemusic.app.data.model.TrackSource
 import com.vibemusic.app.data.recommend.ListeningSignal
@@ -280,6 +282,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     private val googleAuth = GoogleAuthManager(application)
     private val audioProfiles = AudioProfileStore(application)
     private val bluetoothMonitor = BluetoothAudioMonitor(application)
+    private val lyricsRepository = LyricsRepository(application)
 
     private val _eq = MutableStateFlow(EqUiState())
     val eqState: StateFlow<EqUiState> = _eq.asStateFlow()
@@ -334,6 +337,10 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val recent: StateFlow<List<Track>> = repository.recent
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Last 500 listening observations, newest first, for the history screen. */
+    val listeningHistory: StateFlow<List<ListeningEventEntity>> = repository.listeningEvents
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val downloads: StateFlow<List<Track>> = repository.downloads
@@ -520,7 +527,14 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _sleepMinutes = MutableStateFlow<Int?>(null)
     val sleepMinutes: StateFlow<Int?> = _sleepMinutes.asStateFlow()
+    private val _sleepAtEndOfSong = MutableStateFlow(false)
+    val sleepAtEndOfSong: StateFlow<Boolean> = _sleepAtEndOfSong.asStateFlow()
     private var sleepJob: Job? = null
+    private var sleepOriginalVolume: Float? = null
+
+    private val _lyrics = MutableStateFlow<LyricsState>(LyricsState.Idle)
+    val lyrics: StateFlow<LyricsState> = _lyrics.asStateFlow()
+    private var lyricsJob: Job? = null
 
     init {
         PlayerController.connect(application)
@@ -533,8 +547,13 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
                 .map { it?.id }
                 .distinctUntilChanged()
                 .collect { id ->
+                    val lyricsWereActive = _lyrics.value !is LyricsState.Idle
+                    lyricsJob?.cancel()
+                    lyricsJob = null
+                    _lyrics.value = LyricsState.Idle
                     if (id != null) {
                         currentTrack.value?.let { repository.recordRecent(it) }
+                        if (lyricsWereActive) loadLyrics()
                     }
                 }
         }
@@ -1871,6 +1890,13 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
             var maxPosition = 0L
             var duration = 0L
             playerState.collect { state ->
+                if (_sleepAtEndOfSong.value && state.isPlaying && state.durationMs > 0 &&
+                    state.positionMs >= state.durationMs - 1_200L
+                ) {
+                    _sleepAtEndOfSong.value = false
+                    PlayerController.togglePlayPause()
+                    notify("Temporizador finalizado: reproducción pausada")
+                }
                 val id = state.mediaId
                 val track = id?.let { mediaId ->
                     allTracks.value.firstOrNull { it.id == mediaId }
@@ -2101,6 +2127,18 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Resolves a history row back to something playable, if it still exists. */
+    fun playListeningEvent(event: ListeningEventEntity) {
+        val track = allTracks.value.firstOrNull { it.id == event.trackId }
+            ?: recent.value.firstOrNull { it.id == event.trackId }
+            ?: onlineCache.value[event.trackId]
+        if (track == null || track.uri.isBlank()) {
+            notify("Esa canción ya no está disponible en este dispositivo.")
+            return
+        }
+        play(track)
+    }
+
     fun setAmoled(enabled: Boolean) = repository.setAmoled(enabled)
     fun setAutoScan(enabled: Boolean) = repository.setAutoScan(enabled)
     fun setWifiOnly(enabled: Boolean) = repository.setWifiOnly(enabled)
@@ -2110,8 +2148,8 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSleepTimer(minutes: Int?) {
-        sleepJob?.cancel()
-        sleepJob = null
+        cancelSleep()
+        _sleepAtEndOfSong.value = false
         _sleepMinutes.value = minutes
         if (minutes == null) {
             notify("Temporizador desactivado")
@@ -2119,12 +2157,80 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         }
         notify("El audio se detendrá en $minutes min")
         sleepJob = viewModelScope.launch {
-            delay(minutes * 60_000L)
-            if (PlayerController.state.value.isPlaying) PlayerController.togglePlayPause()
-            _sleepMinutes.value = null
-            notify("Temporizador finalizado: reproducción pausada")
+            val total = minutes * 60_000L
+            // Fade the last 30 seconds (or a quarter of a short timer) so the
+            // music never stops with a click.
+            val fadeMs = minOf(30_000L, total / 4).coerceAtLeast(3_000L)
+            delay(total - fadeMs)
+            fadeOutAndPause(fadeMs)
         }
     }
+
+    /** Stops playback when the current song reaches its end. */
+    fun setSleepAtEndOfSong(enabled: Boolean) {
+        cancelSleep()
+        _sleepMinutes.value = null
+        _sleepAtEndOfSong.value = enabled
+        notify(
+            if (enabled) {
+                "El audio se detendrá al terminar la canción"
+            } else {
+                "Temporizador desactivado"
+            }
+        )
+    }
+
+    private suspend fun fadeOutAndPause(fadeMs: Long) {
+        val startVolume = PlayerController.state.value.volume
+        sleepOriginalVolume = startVolume
+        val steps = (fadeMs / 250L).toInt().coerceIn(4, 120)
+        repeat(steps) { step ->
+            if (!PlayerController.state.value.isPlaying) return@repeat
+            val remaining = 1f - (step + 1f) / steps
+            PlayerController.setVolume(startVolume * remaining)
+            delay(fadeMs / steps)
+        }
+        if (PlayerController.state.value.isPlaying) PlayerController.togglePlayPause()
+        PlayerController.setVolume(startVolume)
+        sleepOriginalVolume = null
+        _sleepMinutes.value = null
+        notify("Temporizador finalizado: reproducción pausada")
+    }
+
+    private fun cancelSleep() {
+        sleepJob?.cancel()
+        sleepJob = null
+        sleepOriginalVolume?.let { PlayerController.setVolume(it) }
+        sleepOriginalVolume = null
+    }
+
+    // ---------------- Lyrics ----------------
+
+    /**
+     * Looks the current song up in LRCLIB. It is called only when the user
+     * opens the lyrics panel, so the app never queries the service in the
+     * background.
+     */
+    fun loadLyrics(force: Boolean = false) {
+        val track = currentTrack.value ?: return
+        val existing = _lyrics.value
+        if (!force) {
+            if (existing is LyricsState.Ready && existing.lyrics.trackId == track.id) return
+            if (existing is LyricsState.Loading) return
+        }
+        lyricsJob?.cancel()
+        _lyrics.value = LyricsState.Loading
+        lyricsJob = viewModelScope.launch {
+            val result = lyricsRepository.fetch(track)
+            _lyrics.value = when {
+                result == null || result.isEmpty ->
+                    LyricsState.Unavailable("No encontramos la letra de esta canción en LRCLIB.")
+                else -> LyricsState.Ready(result)
+            }
+        }
+    }
+
+    fun setPlaybackSpeed(speed: Float) = PlayerController.setSpeed(speed)
 
     // ---------------- Privacy ----------------
     fun wipeAllData(deleteAppAudio: Boolean, onDone: (Int) -> Unit = {}) {
@@ -2148,6 +2254,8 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
                 lastYouTubeQuery = ""
                 _update.value = UpdateUiState(installPermission = installer.canRequestInstall())
                 _auth.value = AuthUiState()
+                lyricsRepository.clear()
+                PlayerController.clearSavedSession()
                 notify(
                     if (deleteAppAudio) {
                         "Datos eliminados. Se borraron $removed archivos gestionados por VibeMusic."

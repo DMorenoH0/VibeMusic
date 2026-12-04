@@ -9,7 +9,13 @@ con YouTube Data API v3 y los reproduce con el reproductor oficial embebido
 Deezer ni otras plataformas, no elude condiciones de acceso y solo descarga
 audio cuando el proveedor autoriza esa pista.
 
-La versión **3.1.0** añade el **importador de playlists de Spotify y YouTube
+La versión **3.2.0** añade **letras desde LRCLIB** (sincronizadas, con salto a
+cada línea y texto plano cuando la duración no coincide), **reanudación exacta de
+la última cola** al abrir la app, **velocidad de 0,5× a 2×**, un **historial de
+escucha** en Biblioteca y un **temporizador de sueño con fundido** o fin de
+canción.
+
+La versión **3.1.0** añadió el **importador de playlists de Spotify y YouTube
 Music**: se pega un enlace público en Explorar → Descargas → «Importar
 playlist», se leen todas las canciones con las APIs oficiales y se buscan
 coincidencias en el catálogo de Audius con puntuación por título, artista, versión,
@@ -45,8 +51,11 @@ reanudables, los perfiles de audio, el ecualizador con 12 presets y las listas d
 ### Reproducción y biblioteca
 - Reproducción en segundo plano con Media3 ExoPlayer y MediaSession.
 - Notificación multimedia y controles en pantalla de bloqueo.
-- Reproducción, pausa, anterior, siguiente, aleatorio, repetir y velocidad.
+- Reproducción, pausa, anterior, siguiente, aleatorio, repetir y velocidad
+  (0,5× a 2×, sin cambiar el tono).
 - Cola de reproducción con salto, eliminación y vaciado.
+- La última cola, la canción y el segundo exacto vuelven al abrir la app,
+  en pausa y sin descargar nada hasta pulsar reproducir.
 - Escaneo real de audio local con MediaStore y permisos de Android 13+.
 - Importación mediante el selector de archivos (SAF).
 - Descargas de enlaces directos HTTPS (MP3, M4A, OGG, FLAC, WAV).
@@ -54,7 +63,21 @@ reanudables, los perfiles de audio, el ecualizador con 12 presets y las listas d
   autorizada, con portada, metadatos y duración originales.
 - Indicadores de descarga completada, en curso y fallida en las filas.
 - Persistencia con Room: favoritos, listas, descargas e historial.
-- Temporizador de sueño.
+- **Historial de escucha** en Biblioteca → Historial, con reproducciones
+  agrupadas, artistas, minutos escuchados y borrado completo.
+- Temporizador de sueño de 15 a 90 minutos, con fundido final, o al terminar la
+  canción.
+
+### Letras
+- Letra sincronizada o en texto plano desde **LRCLIB**, una base abierta que no
+  pide cuenta ni clave. Solo se envían título, artista, álbum y duración.
+- La línea que suena se resalta y la lista sigue la reproducción; tocar una línea
+  salta a ese instante.
+- Para remezclas y versiones cuya duración no coincide, se muestra la letra en
+  texto plano en lugar de resaltar tiempos incorrectos.
+- Las letras se guardan en caché en el dispositivo y se borran con los datos de
+  la app.
+
 
 ### Buscador unificado
 - Una sola búsqueda agrega **Audius** (fuente principal) y **Deezer** (vistas
@@ -401,7 +424,10 @@ distinto, ISRC coincidente y en conflicto, ambigüedad y archivo local),
 reducers (duplicados por fuente y por audio, selección, confirmación manual,
 reclasificación por sensibilidad, resumen y resultados parciales) y análisis
 paralelo con orden, errores aislados y reutilización de descargas.
-En total son **143 pruebas unitarias** en 19 suites, todas correctas. Además se
+Desde 3.2.0 se añaden 15 pruebas del códec de la sesión (cola, posición,
+velocidad, aleatorio y repetir), del parser LRC (tiempos, metadatos, líneas
+vacías y texto plano) y de la normalización de títulos/artistas de LRCLIB.
+En total son **158 pruebas unitarias** en 22 suites, todas correctas. Además se
 ejecutan 2 pruebas instrumentadas de Room que abren una base de datos v3 real,
 aplican `MIGRATION_3_4` y comprueban que favoritos, listas, descargas, historial
 y eventos se conservan y que las columnas de importación funcionan.
@@ -488,10 +514,20 @@ La importación de una playlist real de extremo a extremo sigue sin poder
 probarse en este entorno porque no hay credenciales propias de Spotify ni una
 clave válida de YouTube Data API v3.
 
+En 3.2.0 se verificaron en el emulador API 37: la restauración de la sesión tras
+`am force-stop` (cola de 6 pistas, pausa en 24 054 ms), la velocidad 1,5×
+reflejada en `dumpsys media_session`, el historial con 6 reproducciones de 4
+artistas y minutos calculados, y la letra real de LRCLIB para «KE$HA - Die Young
+(Gaby Bau Rmix)» de Audius. Como la remezcla dura 3:12 y la original 3:32, la app
+mostró la letra en texto plano en lugar de resaltar tiempos incorrectos. Las 158
+pruebas unitarias y las 2 instrumentadas pasan; Debug y Release compilan.
+
 ## Arquitectura
 
 - `data/`: Room (v4 con migraciones aditivas 1→2→3→4), MediaStore, descargas,
   ajustes, CSV, Deezer, GitHub, Google y YouTube Data API v3 (`data/youtube`).
+- `data/lyrics/`: cliente de LRCLIB, normalización de títulos/artistas, parser
+  LRC y caché de letras.
 - `data/audius/`: modelos, parsers puros y cliente de la API oficial de Audius
   con caché TTL, reintentos y traducción de errores.
 - `data/playlistimport/`: dominio puro del importador (enlaces, modelos,
@@ -507,11 +543,12 @@ clave válida de YouTube Data API v3.
   ecualizador global (`EqualizerController`, `EqPresets`).
 - `data/download/`: bus de progreso, servicio en primer plano y modelo de
   solicitud persistente.
-- `playback/`: servicio Media3, controlador y sesión multimedia.
+- `playback/`: servicio Media3, controlador, sesión multimedia y
+  `PlaybackSessionStore` (cola y posición en SharedPreferences privadas).
 - `ui/`: pantallas Compose (incluidas `ForYouScreen`, `DownloadsScreen`,
   `PlaylistImportScreen`, `BluetoothScreen`, `PlaylistDetailScreen`,
   `SamplesScreen`, `YouTubeScreen` y `YouTubePlayerScreen` con su WebView),
-  componentes, tema y diálogos.
+  componentes (incluida la hoja de letras `LyricsSheet`), tema y diálogos.
 - `assets/youtube_player.html`: plantilla auditable del reproductor oficial
   (IFrame Player API, `playsinline`, sin extracción de audio).
 - `viewmodel/`: estado de la interfaz y acciones del usuario.

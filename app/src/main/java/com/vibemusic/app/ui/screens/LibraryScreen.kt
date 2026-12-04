@@ -26,9 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
@@ -56,7 +58,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vibemusic.app.data.db.ListeningEventEntity
 import com.vibemusic.app.data.model.Track
+import com.vibemusic.app.data.model.TrackSource
 import com.vibemusic.app.ui.components.AlbumCard
 import com.vibemusic.app.ui.components.EmptyState
 import com.vibemusic.app.ui.components.PermissionBanner
@@ -80,7 +84,8 @@ private val libraryTabs = listOf(
     "Importados",
     "Álbumes",
     "Listas",
-    "Favoritos"
+    "Favoritos",
+    "Historial"
 )
 
 @Composable
@@ -104,6 +109,7 @@ fun LibraryScreen(
     val importedTracks by vm.importedTracks.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
+    val history by vm.listeningHistory.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val player by vm.playerState.collectAsStateWithLifecycle()
     val scanState by vm.scanState.collectAsStateWithLifecycle()
@@ -215,7 +221,7 @@ fun LibraryScreen(
                         onCreatePlaylist = onCreatePlaylist
                     )
 
-                    else -> FavoritesTab(
+                    5 -> FavoritesTab(
                         favorites = favorites,
                         favoriteIds = favoriteIds,
                         currentId = player.mediaId,
@@ -226,6 +232,15 @@ fun LibraryScreen(
                         },
                         onFavorite = vm::toggleFavorite,
                         onMore = onTrackMore
+                    )
+
+                    else -> HistoryTab(
+                        history = history,
+                        onPlay = { event ->
+                            vm.playListeningEvent(event)
+                            onOpenPlayer()
+                        },
+                        onClear = vm::clearListeningHistory
                     )
                 }
             }
@@ -627,6 +642,110 @@ private fun FavoritesTab(
                 onMore = { onMore(track) }
             )
         }
+    }
+}
+
+@Composable
+private fun HistoryTab(
+    history: List<ListeningEventEntity>,
+    onPlay: (ListeningEventEntity) -> Unit,
+    onClear: () -> Unit
+) {
+    if (history.isEmpty()) {
+        LazyColumn(Modifier.fillMaxSize()) {
+            item {
+                EmptyState(
+                    icon = Icons.Rounded.History,
+                    title = "Sin historial todavía",
+                    message = "Lo que escuches aparecerá aquí. Se guarda solo en este dispositivo."
+                )
+            }
+        }
+        return
+    }
+    val grouped = remember(history) {
+        history.groupBy { it.trackId }.values
+            .map { events -> events.first() to events.size }
+            .sortedByDescending { it.first.playedAt }
+            .take(100)
+    }
+    val artists = remember(history) {
+        history.map { it.artist }.filter { it.isNotBlank() }.distinct().size
+    }
+    val minutes = remember(history) {
+        history.sumOf { it.positionMs }.coerceAtLeast(0L) / 60_000L
+    }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "${history.size} reproducciones",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VibeCream
+                    )
+                    Text(
+                        "$artists artistas · $minutes min escuchados",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VibeMuted
+                    )
+                }
+                IconButton(onClick = onClear) {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = "Borrar historial",
+                        tint = VibeMuted
+                    )
+                }
+            }
+        }
+        items(grouped, key = { it.first.id }) { pair ->
+            val event = pair.first
+            val count = pair.second
+            TrackRow(
+                track = event.toHistoryTrack(),
+                showAlbum = false,
+                caption = buildString {
+                    append(relativeTime(event.playedAt))
+                    if (count > 1) append(" · $count reproducciones")
+                },
+                onClick = { onPlay(event) }
+            )
+        }
+    }
+}
+
+private fun ListeningEventEntity.toHistoryTrack(): Track {
+    val trackSource = TrackSource.entries.firstOrNull { it.name == source } ?: TrackSource.LOCAL
+    return Track(
+        id = trackId,
+        uri = "",
+        title = title,
+        artist = artist,
+        album = album,
+        durationMs = durationMs,
+        artworkUri = artworkUri,
+        source = trackSource,
+        genre = genre
+    )
+}
+
+private fun relativeTime(timestamp: Long): String {
+    val diff = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
+    return when {
+        diff < 60_000L -> "Ahora mismo"
+        diff < 3_600_000L -> "Hace ${diff / 60_000L} min"
+        diff < 86_400_000L -> "Hace ${diff / 3_600_000L} h"
+        diff < 7 * 86_400_000L -> "Hace ${diff / 86_400_000L} d"
+        else -> formatDate(timestamp)
     }
 }
 

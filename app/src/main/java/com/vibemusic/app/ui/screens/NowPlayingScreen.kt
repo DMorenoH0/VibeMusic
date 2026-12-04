@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -70,9 +72,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import com.vibemusic.app.data.lyrics.LyricsState
 import com.vibemusic.app.ui.components.CoverArt
 import com.vibemusic.app.ui.components.EmptyState
 import com.vibemusic.app.ui.components.ErrorBanner
+import com.vibemusic.app.ui.components.LyricsSheet
 import com.vibemusic.app.ui.formatDuration
 import com.vibemusic.app.ui.theme.AccentPalettes
 import com.vibemusic.app.ui.theme.VibeBlack
@@ -82,6 +86,7 @@ import com.vibemusic.app.ui.theme.VibeMuted
 import com.vibemusic.app.ui.theme.VibeRed
 import com.vibemusic.app.ui.trackPalette
 import com.vibemusic.app.viewmodel.VibeViewModel
+import java.util.Locale
 
 @Composable
 fun NowPlayingScreen(
@@ -94,6 +99,9 @@ fun NowPlayingScreen(
     val state by vm.playerState.collectAsStateWithLifecycle()
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
     val queue by vm.queue.collectAsStateWithLifecycle()
+    val lyrics by vm.lyrics.collectAsStateWithLifecycle()
+    var showLyrics by remember { mutableStateOf(false) }
+    var showSpeed by remember { mutableStateOf(false) }
 
     val current = track
     if (current == null) {
@@ -182,12 +190,50 @@ fun NowPlayingScreen(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f)
                     )
+                    Text(
+                        text = formatSpeed(state.speed),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (state.speed != 1f) VibeRed else VibeMuted,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { showSpeed = !showSpeed }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
                     IconButton(onClick = { onTrackMore(current) }) {
                         Icon(
                             Icons.Rounded.MoreVert,
                             contentDescription = "Más opciones",
                             tint = VibeCream
                         )
+                    }
+                }
+
+                if (showSpeed) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { speed ->
+                            val selected = kotlin.math.abs(state.speed - speed) < 0.01f
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (selected) VibeRed else Color.White.copy(alpha = 0.07f),
+                                modifier = Modifier.clickable {
+                                    vm.setPlaybackSpeed(speed)
+                                    showSpeed = false
+                                }
+                            ) {
+                                Text(
+                                    text = formatSpeed(speed),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) Color.White else VibeCream,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -376,6 +422,17 @@ fun NowPlayingScreen(
                             modifier = Modifier.size(26.dp)
                         )
                     }
+                    IconButton(onClick = {
+                        showLyrics = true
+                        vm.loadLyrics()
+                    }) {
+                        Icon(
+                            Icons.Rounded.Lyrics,
+                            contentDescription = "Letra",
+                            tint = if (lyrics is LyricsState.Ready) VibeRed else VibeCream,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                     Surface(
                         onClick = onOpenQueue,
                         shape = RoundedCornerShape(50),
@@ -451,6 +508,17 @@ fun NowPlayingScreen(
                 Spacer(Modifier.height(20.dp))
             }
         }
+
+        if (showLyrics) {
+            LyricsSheet(
+                track = current,
+                state = lyrics,
+                positionMs = state.positionMs,
+                onDismiss = { showLyrics = false },
+                onRetry = { vm.loadLyrics(force = true) },
+                onSeek = { ms -> vm.seekTo(ms) }
+            )
+        }
     }
 }
 
@@ -491,6 +559,15 @@ private fun NowPlayingEmpty(onBack: () -> Unit) {
             }
         }
     }
+}
+
+private fun formatSpeed(speed: Float): String {
+    val value = if (speed % 1f == 0f) {
+        speed.toInt().toString()
+    } else {
+        String.format(Locale.US, "%.2f", speed).trimEnd('0').trimEnd('.')
+    }
+    return "$value×"
 }
 
 @Composable

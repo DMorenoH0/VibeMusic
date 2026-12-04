@@ -3,6 +3,38 @@
 Todas las versiones publicadas de VibeMusic. El formato sigue la idea de
 «Keep a Changelog» y las versiones usan SemVer.
 
+## [3.2.0] - 4 de diciembre de 2026
+
+### Añadido
+
+- **Letras desde LRCLIB** en el reproductor. La base es abierta, gratuita y no
+  necesita cuenta ni clave; solo recibe título, artista, álbum y duración. Las
+  letras sincronizadas resaltan la línea que suena, siguen la reproducción y
+  permiten saltar a una línea tocándola. Las remezclas con duración distinta se
+  muestran en texto plano para no resaltar tiempos incorrectos, y todo queda en
+  caché local.
+- **Reanudación de la última sesión**: cola, canción, posición, velocidad,
+  aleatorio y repetir vuelven al abrir la app. La reproducción espera en pausa
+  hasta que el usuario pulsa reproducir.
+- **Velocidad de reproducción** de 0,5× a 2× sin cambiar el tono, con selector
+  en el reproductor y persistencia entre sesiones.
+- **Historial de escucha** en Biblioteca → Historial: canciones agrupadas,
+  número de reproducciones, artistas, minutos escuchados y borrado completo.
+- **Temporizador de sueño mejorado**: 90 minutos, fundido suave en los últimos
+  30 segundos y opción de detenerse al terminar la canción.
+
+### Cambiado
+
+- El temporizador de sueño restaura el volumen original al cancelarse y no deja
+  el reproductor silenciado si el usuario cambia de plan.
+- El código de la cola guarda el origen de cada pista para que descargas,
+  favoritos y letras sigan funcionando tras restaurar la sesión.
+
+### Pruebas
+
+- 15 pruebas unitarias nuevas (158 en total) para el códec de la sesión, el
+  parser LRC y la normalización de títulos/artistas de LRCLIB.
+
 ## [3.1.0] - 27 de noviembre de 2026
 
 ### Añadido

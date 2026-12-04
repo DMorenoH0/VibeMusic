@@ -112,6 +112,7 @@ fun SettingsScreen(
     val autoScan by vm.autoScan.collectAsStateWithLifecycle()
     val wifiOnly by vm.wifiOnly.collectAsStateWithLifecycle()
     val sleepMinutes by vm.sleepMinutes.collectAsStateWithLifecycle()
+    val sleepAtEndOfSong by vm.sleepAtEndOfSong.collectAsStateWithLifecycle()
     val theme by vm.theme.collectAsStateWithLifecycle()
     val update by vm.update.collectAsStateWithLifecycle()
     val profile by vm.googleProfile.collectAsStateWithLifecycle()
@@ -387,8 +388,9 @@ fun SettingsScreen(
                                 color = VibeCream
                             )
                             Text(
-                                when (sleepMinutes) {
-                                    null -> "Desactivado"
+                                when {
+                                    sleepAtEndOfSong -> "El audio se pausará al terminar la canción"
+                                    sleepMinutes == null -> "Desactivado"
                                     else -> "El audio se pausará en $sleepMinutes min"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -407,9 +409,10 @@ fun SettingsScreen(
                             null to "Desactivado",
                             15 to "15 min",
                             30 to "30 min",
-                            60 to "60 min"
+                            60 to "60 min",
+                            90 to "90 min"
                         ).forEach { (minutes, label) ->
-                            val selected = sleepMinutes == minutes
+                            val selected = !sleepAtEndOfSong && sleepMinutes == minutes
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = if (selected) VibeRed else VibeSurfaceHigh,
@@ -423,6 +426,21 @@ fun SettingsScreen(
                                     modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp)
                                 )
                             }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (sleepAtEndOfSong) VibeRed else VibeSurfaceHigh,
+                            modifier = Modifier.clickable {
+                                vm.setSleepAtEndOfSong(!sleepAtEndOfSong)
+                            }
+                        ) {
+                            Text(
+                                "Fin de canción",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (sleepAtEndOfSong) Color.White else VibeMuted,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp)
+                            )
                         }
                     }
                 }
