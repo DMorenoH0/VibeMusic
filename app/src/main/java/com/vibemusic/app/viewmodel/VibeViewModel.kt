@@ -84,7 +84,8 @@ import com.vibemusic.app.data.youtube.YouTubeException
 import com.vibemusic.app.data.youtube.YouTubeKeyStore
 import com.vibemusic.app.data.youtube.YouTubeService
 import com.vibemusic.app.data.youtube.YouTubeVideo
-import com.vibemusic.app.playback.PlayerController
+import com.vibemusic.app.playback.Media3PlaybackEngine
+import com.vibemusic.app.playback.PlaybackEngine
 import com.vibemusic.app.playback.PlayerUiState
 import com.vibemusic.app.playback.QueueItem
 import com.vibemusic.app.ui.theme.VibeThemeStyle
@@ -284,6 +285,9 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     private val bluetoothMonitor = BluetoothAudioMonitor(application)
     private val lyricsRepository = LyricsRepository(application)
 
+    /** The UI depends on the playback contract, not on the Media3 object. */
+    private val playback: PlaybackEngine = Media3PlaybackEngine
+
     private val _eq = MutableStateFlow(EqUiState())
     val eqState: StateFlow<EqUiState> = _eq.asStateFlow()
 
@@ -293,8 +297,8 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     val recommendationsEnabled: StateFlow<Boolean> = settings.recommendationsEnabled
     val downloadQuality: StateFlow<DownloadQuality> = settings.downloadQuality
 
-    val playerState: StateFlow<PlayerUiState> = PlayerController.state
-    val queue: StateFlow<List<QueueItem>> = PlayerController.queue
+    val playerState: StateFlow<PlayerUiState> = playback.state
+    val queue: StateFlow<List<QueueItem>> = playback.queue
     val scanState: StateFlow<ScanState> = repository.scanState
     val amoled: StateFlow<Boolean> = repository.amoled
     val autoScan: StateFlow<Boolean> = repository.autoScan
@@ -537,7 +541,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     private var lyricsJob: Job? = null
 
     init {
-        PlayerController.connect(application)
+        playback.connect(application)
         viewModelScope.launch {
             repository.initialize()
             _initializing.value = false
@@ -572,7 +576,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     // ---------------- Playback ----------------
     fun play(track: Track) {
         cacheOnline(listOf(track))
-        PlayerController.playTrack(track, allTracks.value)
+        playback.playTrack(track, allTracks.value)
     }
 
     fun playQueue(tracks: List<Track>, shuffled: Boolean = false) {
@@ -582,13 +586,13 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         }
         val list = if (shuffled) tracks.shuffled() else tracks
         cacheOnline(list)
-        PlayerController.playQueue(list, 0)
+        playback.playQueue(list, 0)
     }
 
     fun playFromList(tracks: List<Track>, track: Track) {
         cacheOnline(tracks)
         val index = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-        PlayerController.playQueue(tracks, index)
+        playback.playQueue(tracks, index)
     }
 
     /**
@@ -609,23 +613,23 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun togglePlayPause() = PlayerController.togglePlayPause()
-    fun next() = PlayerController.next()
-    fun previous() = PlayerController.previous()
-    fun seekTo(ms: Long) = PlayerController.seekTo(ms)
-    fun seekToFraction(fraction: Float) = PlayerController.seekToFraction(fraction)
-    fun setVolume(volume: Float) = PlayerController.setVolume(volume)
-    fun toggleShuffle() = PlayerController.toggleShuffle()
-    fun cycleRepeat() = PlayerController.cycleRepeat()
-    fun jumpToQueue(index: Int) = PlayerController.jumpTo(index)
-    fun removeFromQueue(index: Int) = PlayerController.removeFromQueue(index)
-    fun clearQueue() = PlayerController.stopAndClear()
-    fun clearPlayerError() = PlayerController.clearError()
-    fun retryPlayer() = PlayerController.retryConnection()
+    fun togglePlayPause() = playback.togglePlayPause()
+    fun next() = playback.next()
+    fun previous() = playback.previous()
+    fun seekTo(ms: Long) = playback.seekTo(ms)
+    fun seekToFraction(fraction: Float) = playback.seekToFraction(fraction)
+    fun setVolume(volume: Float) = playback.setVolume(volume)
+    fun toggleShuffle() = playback.toggleShuffle()
+    fun cycleRepeat() = playback.cycleRepeat()
+    fun jumpToQueue(index: Int) = playback.jumpTo(index)
+    fun removeFromQueue(index: Int) = playback.removeFromQueue(index)
+    fun clearQueue() = playback.stopAndClear()
+    fun clearPlayerError() = playback.clearError()
+    fun retryPlayer() = playback.retryConnection()
 
     fun playNext(track: Track) {
         cacheOnline(listOf(track))
-        PlayerController.enqueue(track)
+        playback.enqueue(track)
         notify(
             if (track.source == TrackSource.ONLINE) {
                 "Vista previa añadida a la cola: ${track.title}"
@@ -641,7 +645,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun addToQueue(track: Track) {
         cacheOnline(listOf(track))
-        PlayerController.enqueueLast(track)
+        playback.enqueueLast(track)
         notify("Añadido al final de la cola: ${track.title}")
     }
 
@@ -1894,7 +1898,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
                     state.positionMs >= state.durationMs - 1_200L
                 ) {
                     _sleepAtEndOfSong.value = false
-                    PlayerController.togglePlayPause()
+                    playback.togglePlayPause()
                     notify("Temporizador finalizado: reproducción pausada")
                 }
                 val id = state.mediaId
@@ -2181,17 +2185,17 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun fadeOutAndPause(fadeMs: Long) {
-        val startVolume = PlayerController.state.value.volume
+        val startVolume = playback.state.value.volume
         sleepOriginalVolume = startVolume
         val steps = (fadeMs / 250L).toInt().coerceIn(4, 120)
         repeat(steps) { step ->
-            if (!PlayerController.state.value.isPlaying) return@repeat
+            if (!playback.state.value.isPlaying) return@repeat
             val remaining = 1f - (step + 1f) / steps
-            PlayerController.setVolume(startVolume * remaining)
+            playback.setVolume(startVolume * remaining)
             delay(fadeMs / steps)
         }
-        if (PlayerController.state.value.isPlaying) PlayerController.togglePlayPause()
-        PlayerController.setVolume(startVolume)
+        if (playback.state.value.isPlaying) playback.togglePlayPause()
+        playback.setVolume(startVolume)
         sleepOriginalVolume = null
         _sleepMinutes.value = null
         notify("Temporizador finalizado: reproducción pausada")
@@ -2200,7 +2204,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     private fun cancelSleep() {
         sleepJob?.cancel()
         sleepJob = null
-        sleepOriginalVolume?.let { PlayerController.setVolume(it) }
+        sleepOriginalVolume?.let { playback.setVolume(it) }
         sleepOriginalVolume = null
     }
 
@@ -2230,7 +2234,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setPlaybackSpeed(speed: Float) = PlayerController.setSpeed(speed)
+    fun setPlaybackSpeed(speed: Float) = playback.setSpeed(speed)
 
     // ---------------- Privacy ----------------
     fun wipeAllData(deleteAppAudio: Boolean, onDone: (Int) -> Unit = {}) {
@@ -2255,7 +2259,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
                 _update.value = UpdateUiState(installPermission = installer.canRequestInstall())
                 _auth.value = AuthUiState()
                 lyricsRepository.clear()
-                PlayerController.clearSavedSession()
+                playback.clearSavedSession()
                 notify(
                     if (deleteAppAudio) {
                         "Datos eliminados. Se borraron $removed archivos gestionados por VibeMusic."
