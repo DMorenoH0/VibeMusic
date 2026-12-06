@@ -134,15 +134,17 @@ jobs:
             limpio en VibeMusic-${{ steps.build.outputs.version }}-source.zip
             (sin build, .git ni secretos).
 
-            Novedades de VibeMusic 3.2:
-            - Letras desde LRCLIB: sincronizadas, con resaltado de la línea que suena y salto al tocarla; texto plano cuando la duración no coincide (remezclas, covers) y caché local.
-            - Reanudación de la última sesión: cola, canción, posición, velocidad, aleatorio y repetir vuelven al abrir la app, en pausa.
-            - Velocidad de reproducción de 0,5× a 2× sin cambiar el tono.
-            - Historial de escucha en Biblioteca, con reproducciones agrupadas, artistas, minutos y borrado completo.
-            - Temporizador de sueño de hasta 90 minutos, con fundido final o parada al terminar la canción.
-            - 158 pruebas unitarias y 2 instrumentadas de migración; Debug y Release compilan.
+            Novedades de VibeMusic 3.3:
+            - Reproducción con proveedores intercambiables: el motor ya no depende de Audius ni de la biblioteca local; cada canción se resuelve con SourceResolver y PlaybackProviderRegistry.
+            - Resolución perezosa con caché y caducidad, validación de la URI antes de Media3 y reintentos acotados por canción.
+            - Recuperación ante URL caducada, fallo de red o fuente inválida: vuelve a resolver la misma canción y la misma posición, sin saltar pistas en silencio.
+            - Circuito de seguridad: máximo 2 recuperaciones automáticas por canción cada 60 segundos; el botón «Reintentar» reinicia el presupuesto.
+            - La URI original se conserva como identidad, de modo que la sesión restaurada nunca persiste una URL caducable.
+            - 186 pruebas unitarias y 2 instrumentadas; Debug y Release compilan; verificado en emulador API 37 con reproducción local, cambio de pista, restauración, Audius, modo avión y reintento manual.
 
-            Se mantienen las funciones de 3.1, 3.0 y 2.x: importador de playlists de Spotify y YouTube Music con APIs oficiales, buscador unificado con Audius y Deezer, artistas, álbumes y listas de Audius, descargas reanudables, biblioteca offline, perfiles de audio, ecualizador con 12 presets y listas.
+            Nota: 3.3.1 es una publicación de metadatos que corrige las notas de la release 3.3.0; el código de reproducción es el mismo.
+
+            Se mantienen las funciones de 3.2, 3.1, 3.0 y 2.x: letras sincronizadas, restauración de sesión, velocidad, historial, temporizador de sueño, importador de playlists de Spotify y YouTube Music con APIs oficiales, buscador unificado con Audius y Deezer, artistas, álbumes y listas de Audius, descargas reanudables, biblioteca offline, perfiles de audio, ecualizador con 12 presets y listas.
 
             Limitaciones honestas:
             - Importar una playlist real necesita credenciales propias de Spotify o una clave válida de YouTube Data API v3; sin ellas la app lo explica y no inventa resultados.
@@ -150,7 +152,10 @@ jobs:
             - Las vistas previas de Deezer tienen licencia de reproducción, no de descarga, y se muestran como no disponibles.
             - Audius requiere conexión para streaming; sin conexión solo se reproducen las descargas autorizadas.
             - No se procesan pagos ni se eluden condiciones de acceso de Audius.
-            - Tuned Global no está conectado; la interfaz de proveedores está preparada para una futura integración.
+            - La resolución no cachea bytes ni precarga audio; cada reproducción vuelve a pedir el stream.
+            - Un salto manual de varios elementos puede usar una URI aún no resuelta y depender de la recuperación.
+            - La cola persistida conserva el formato de 3.2.0.
+            - Tuned Global no está conectado; la interfaz de proveedores de audio ya existe, pero no hay integración con ese servicio.
             - El ecualizador depende de que el fabricante exponga efectos globales; si no, la app lo indica.
             - El códec Bluetooth y el modelo exacto no son APIs públicas; no se inventan.
             - Probado en emulador API 37; no hay pruebas en teléfono físico ni con dispositivos Bluetooth reales.

@@ -3,6 +3,43 @@
 Todas las versiones publicadas de VibeMusic. El formato sigue la idea de
 «Keep a Changelog» y las versiones usan SemVer.
 
+## [3.3.1] - 6 de diciembre de 2026
+
+### Corregido
+
+- Notas de la release 3.3.0: la página publicada mostraba el texto de 3.2.0.
+  Esta versión publica el mismo código de reproducción con las notas correctas.
+  Sin cambios funcionales.
+
+## [3.3.0] - 6 de diciembre de 2026
+
+### Añadido
+
+- **Resolución de audio por proveedores** en `PlayerController` mediante
+  `SourceResolver` y `PlaybackProviderRegistry`. La pista de inicio se resuelve
+  al reproducir y la siguiente se prepara en cada transición, sin bloquear la
+  reproducción actual.
+- **Caché con caducidad y reintentos acotados**: una fuente válida se reutiliza;
+  una URL caducada o un fallo de red se vuelven a resolver como máximo dos veces
+  por canción cada 60 segundos.
+- **Recuperación sin saltos silenciosos**: ante un error se mantiene la misma
+  canción y posición, y el reintento manual reinicia el presupuesto.
+- **Identidad separada del audio**: la URI original se guarda en
+  `vibe.originalUri`; la sesión restaurada no persiste URLs caducables.
+
+### Cambiado
+
+- `VibeViewModel` usa el contrato `PlaybackEngine` y `Media3PlaybackEngine`
+  delega en el mismo `PlayerController`, preservando cola, notificación,
+  controles, restauración, historial y listas.
+
+### Pruebas
+
+- 13 pruebas nuevas de `SourceResolver` y 15 de proveedores (186 unitarias en
+  total, 26 suites), más 2 instrumentadas. Verificado en emulador API 37:
+  reproducción local, cambio de pista, restauración, Audius, modo avión y
+  reintento manual.
+
 ## [3.2.0] - 4 de diciembre de 2026
 
 ### Añadido
