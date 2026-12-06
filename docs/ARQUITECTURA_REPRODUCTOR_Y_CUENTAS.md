@@ -1731,6 +1731,7 @@ errores reales de red queda **[SIN VERIFICAR]**.
 13. Fuente recuperada inválida.
 
 **Resultado real:** `testDebugUnitTest` → **186 pruebas, 0 fallos, 26 suites**.
+`connectedDebugAndroidTest` → **2 pruebas, 0 fallos**.
 `assembleDebug` y `assembleRelease` → correctos.
 
 ### 12.8 Verificación en emulador
@@ -1752,7 +1753,34 @@ tras desinstalar la versión previa. **[VERIFICADO]**
 La reproducción, la transición, la restauración y la recuperación usan el mismo
 camino de proveedores que se describe arriba. **[VERIFICADO]**
 
-### 12.9 Limitaciones pendientes
+### 12.9 Publicación
+
+La integración se publicó como **VibeMusic 3.3.x** sin tocar la release 3.2.0,
+que conserva su APK y su hash originales. **[VERIFICADO]**
+
+| Versión | Commit | Release | Contenido |
+|---|---|---|---|
+| 3.3.0 | `e4bc0ab` | [v3.3.0](https://github.com/DMorenoH0/VibeMusic/releases/tag/v3.3.0) | Integración de proveedores y `SourceResolver`. |
+| 3.3.1 | `655348e` | [v3.3.1](https://github.com/DMorenoH0/VibeMusic/releases/tag/v3.3.1) | Mismo código; corrige las notas de publicación de 3.3.0. |
+
+Datos verificados de 3.3.1:
+
+- APK: `VibeMusic.apk`, 26 142 369 bytes, `versionCode 12`,
+  `versionName 3.3.1`.
+- SHA-256:
+  `bd46f3e3fc8a4cf5fca28c070080a946f1a1c8c0c58880a5a144a7d82980d6dc`.
+- Firma: `CN=VibeMusic Release`, SHA-256
+  `c66fddabfae51026cbf504c60d85354ecec18059bd6ac613729fb0327db57e45`,
+  la misma que las versiones anteriores.
+- CI: workflow «Build and publish VibeMusic APK», ejecución
+  [47712528784](https://github.com/DMorenoH0/VibeMusic/actions/runs/47712528784),
+  conclusión `success`.
+- Instalación limpia del APK firmado en `emulator-5554`: arranca y reproduce
+  «Crimson Drive — Vibe Machine» con `PlaybackState.PLAYING`, sin errores.
+
+**[VERIFICADO]** en CI, emulador y descarga real del APK.
+
+### 12.10 Limitaciones pendientes
 
 - No hay caché de bytes ni precarga de audio: cada reproducción vuelve a pedir
   el stream.
